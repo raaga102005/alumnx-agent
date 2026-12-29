@@ -87,3 +87,18 @@ def test_jobs_are_still_shown_when_scoring_fails(user, gemini):
     reply = upload(user, fakes.resume_pdf()).json()["messages"][-1]
     assert len(reply["jobs"]) == 3 and reply["jobs"][0]["score"] == ""
     assert "could not score" in reply["text"]
+
+
+def test_unscored_jobs_are_not_called_a_fit(user, gemini):
+    upload(user, fakes.resume_pdf())
+    gemini.no_ranking = True
+    cid = user.post("/api/conversations").json()["id"]
+    user.post(f"/api/conversations/{cid}/messages", json={"text": "Find AI Engineer jobs"})
+    assert "NOT compared" in str(gemini.requests)
+
+
+def test_follow_up_sees_missing_skills(user, gemini):
+    upload(user, fakes.resume_pdf())
+    cid = user.get("/api/conversations").json()[0]["id"]
+    user.post(f"/api/conversations/{cid}/messages", json={"text": "Which skill should I learn first?"})
+    assert "skills to build: LangChain" in str(gemini.requests[-1][0])

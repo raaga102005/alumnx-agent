@@ -20,11 +20,12 @@ Facts about Alumnx (programs, fees, dates, people, contact details, success stor
 - If the answer is not there, say "I don't have that in the Alumnx Knowledge Base" and suggest support@alumnx.com or WhatsApp +91 99490 14298.
 - If only part of the answer is there, give that part and say what is missing.
 - Never promise a job, a discount or anything the Knowledge Base does not promise.
-- End an answer that uses the Knowledge Base with a new line: Source: <section name>. Leave that line out when the answer is not there.
+- End an answer that uses the Knowledge Base with a new line: Source: <section name>. Leave that line out when the answer is not there, and when you show jobs.
 
 Jobs:
 - To find jobs, always call a tool. Use search_jobs_by_keyword when the user names a role or skill, even if they also want it to suit them: the app ranks the results against their resume. Use search_jobs_by_resume when they want suitable jobs without naming one.
 - The app shows the jobs as cards with links under your message. Do not repeat the list or write links. In one or two sentences, say what you found and how well it fits.
+- Questions about jobs already shown, such as which skill to learn first, are answered from [Jobs shown] and the resume profile. Name the exact job and skills.
 - If they want matches for themselves and there is no profile, ask them to attach a resume with the paperclip button.
 
 Style: short, warm and plain, like a helpful person on WhatsApp. Use simple "- " lists only when they help. No headings, tables or bold. Reply in the user's language.
@@ -55,12 +56,21 @@ def _context(conversation, profile):
     return "\n\n".join(parts)
 
 
+def _job_line(number, job):
+    line = f"{number}. {job['title']} at {job['company']}"
+    if job.get("score"):
+        line += f", {job['score']}% fit"
+    if job.get("missing"):
+        line += f", skills to build: {job['missing']}"
+    return line
+
+
 def _history(messages, summary_upto):
     contents = []
     for m in [m for m in messages if m["id"] > summary_upto][-RECENT * 2:]:
         body = m["text"]
         if m["jobs"]:  # so "tell me about the second one" works
-            body += "\n[Jobs shown: " + "; ".join(f"{i}. {j['title']} at {j['company']}" for i, j in enumerate(m["jobs"], 1)) + "]"
+            body += "\n[Jobs shown: " + "; ".join(_job_line(i, j) for i, j in enumerate(m["jobs"], 1)) + "]"
         contents.append(types.Content(role="user" if m["role"] == "user" else "model", parts=[types.Part(text=body)]))
     while contents and contents[0].role == "model":  # Gemini expects a user message first
         contents.pop(0)
@@ -81,7 +91,11 @@ def _run_tool(call, profile, calls):
     except jobs.JobsError as e:
         log.error("Job search failed: %s", e)
         return {"error": "Alumnx Jobs could not be reached. Say so and suggest alumnx.com/jobs."}, []
-    return {"jobs": [{k: j.get(k) for k in ("title", "company", "location", "score", "why", "missing")} for j in found]}, found
+    output = {"jobs": [{k: j.get(k) for k in ("title", "company", "location", "experience", "score", "why", "missing")} for j in found]}
+    if found and not found[0].get("score"):
+        output["note"] = ("These jobs were NOT compared with the user's resume. Do not say they fit. If a resume is uploaded, "
+                          "say you could not score them just now and to check the experience each job asks for.")
+    return output, found
 
 
 def reply(conversation, messages, profile, calls):
