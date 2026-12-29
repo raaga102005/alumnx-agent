@@ -40,23 +40,38 @@ def client():
 
 
 _busy_until = {}  # model -> time; skips a model that just failed, so users do not wait for it again
+RETRY_WAIT = 2  # seconds before trying briefly busy models once more
+
+
+def _pause(e):
+    """How long to skip a model. Overload passes in seconds; a used-up quota does not."""
+    if getattr(e, "code", None) == 429:
+        return 600 if "PerDay" in str(e) else 30
+    return 5 if getattr(e, "code", None) == 503 else 60
 
 
 def _call(contents, options):
-    """Tries the main model, then the backups. Returns (response, model used)."""
+    """Tries the main model, then the backups, then the briefly busy ones again. Returns (response, model used)."""
     models = list(dict.fromkeys([config.GEMINI_MODEL, *config.GEMINI_BACKUPS]))
-    ready = [m for m in models if _busy_until.get(m, 0) < time.time()]
-    for model in ready or models:
-        try:
-            return client().models.generate_content(model=model, contents=contents, config=options), model
-        except (errors.APIError, httpx.TransportError) as e:
-            code = getattr(e, "code", None)
-            if code in (400, 401, 403):  # our mistake or a bad key: another model will not help
-                raise
-            log.warning("%s failed (%s %s), trying the next model", model, type(e).__name__, code)
-            _busy_until[model] = time.time() + 60
-            problem = e
-    raise problem
+    queue = [m for m in models if _busy_until.get(m, 0) < time.time()] or models
+    for last_round in (False, True):
+        overloaded = []
+        for model in queue:
+            try:
+                return client().models.generate_content(model=model, contents=contents, config=options), model
+            except (errors.APIError, httpx.TransportError) as e:
+                code = getattr(e, "code", None)
+                if code in (400, 401, 403):  # our mistake or a bad key: another model will not help
+                    raise
+                log.warning("%s failed (%s %s)", model, type(e).__name__, code)
+                _busy_until[model] = time.time() + _pause(e)
+                if code == 503:  # fails fast, so a second try is cheap
+                    overloaded.append(model)
+                problem = e
+        if last_round or not overloaded:
+            raise problem
+        time.sleep(RETRY_WAIT)
+        queue = overloaded
 
 
 def generate(stage, calls, contents, system, tools=None, schema=None):

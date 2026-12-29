@@ -68,3 +68,16 @@ def test_backup_model_answers_when_main_is_busy(chat, gemini):
     gemini.broken = "gemini-3.8-flash"
     assert "20,060" in chat("What does it cost?").json()["messages"][-1]["text"]
     assert {u["model"] for u in db.rows(db.usage.select())} == {"gemini-3.5-flash-lite"}  # priced as the model used
+
+
+def test_briefly_busy_models_are_tried_again(chat, gemini, monkeypatch):
+    real, tries = gemini.generate_content, []
+
+    def busy_once(model, contents, config):
+        tries.append(model)
+        gemini.broken = len(tries) <= 4  # every model is busy the first time
+        return real(model=model, contents=contents, config=config)
+
+    monkeypatch.setattr(gemini, "generate_content", busy_once)
+    assert "20,060" in chat("What does it cost?").json()["messages"][-1]["text"]
+    assert tries[4] == tries[0]

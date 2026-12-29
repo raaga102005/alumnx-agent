@@ -22,6 +22,7 @@ def gemini(monkeypatch):
     monkeypatch.setattr(config, "ALUMNX_MCP_URL", fakes.portal())
     monkeypatch.setattr(jobs, "add_details", lambda job: None)  # no web requests in tests
     llm._busy_until.clear()
+    monkeypatch.setattr(llm, "RETRY_WAIT", 0)
     fakes.portal_calls.clear()
     return fake
 
