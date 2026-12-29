@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Alumnx assistant</title>
+<link rel="icon" href="/static/icon.svg"><link rel="stylesheet" href="/static/style.css">
+<script type="module" src="/static/chat.js"></script>
+</head>
+<body>
+<form id="login" hidden>
+  <h1>Alumnx assistant</h1>
+  <p>Ask about programs, or find jobs that fit your resume.</p>
+  <label>Email<input id="email" type="email" autocomplete="email" required></label>
+  <label>Password<input id="password" type="password" autocomplete="current-password" minlength="6" required></label>
+  <div class="row"><button class="primary" value="login">Sign in</button><button value="signup">Create account</button></div>
+  <p id="login-note" class="error" role="alert" hidden></p>
+</form>
+<div id="app" hidden>
+  <aside id="side">
+    <header><b>Chats</b><button id="new" class="primary">New chat</button></header>
+    <nav id="list" aria-label="Your chats"></nav>
+    <div id="me"></div>
+  </aside>
+  <main id="chat">
+    <header><button id="menu" aria-label="Show chats">☰</button><div><b id="title">Alumnx assistant</b><small id="total"></small></div></header>
+    <div id="log" role="log" aria-live="polite"></div>
+    <div id="note" role="alert" hidden></div>
+    <form id="form">
+      <input id="file" type="file" accept=".pdf,.docx" hidden>
+      <button id="clip" type="button" aria-label="Attach your resume (PDF or Word)" title="Attach your resume (PDF or Word)">📎</button>
+      <textarea id="text" rows="1" maxlength="2000" placeholder="Type a message" aria-label="Message"></textarea>
+      <button id="send" class="primary">Send</button>
+    </form>
+  </main>
+</div>
+</body>
+</html>

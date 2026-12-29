@@ -1,0 +1,81 @@
+"""The only place that talks to Gemini, so every call's tokens and cost are always recorded."""
+import json
+import logging
+import time
+from datetime import date
+from functools import lru_cache
+
+import httpx
+from google import genai
+from google.genai import errors, types
+
+from . import config
+
+log = logging.getLogger(__name__)
+
+# US dollars per 1 million tokens: (from date, input, cached input, output). Output includes thinking.
+# Source: ai.google.dev/gemini-api/docs/pricing, paid tier, checked 29 Dec 2026.
+_FLASH = [(date(2000, 1, 1), 0.75, 0.075, 3.75), (date(2027, 1, 1), 1.50, 0.15, 7.50)]
+PRICES = {
+    "gemini-3.8-flash": _FLASH,
+    "gemini-3.6-flash": _FLASH,
+    "gemini-3.5-flash-lite": [(date(2000, 1, 1), 0.30, 0.03, 2.50)],
+    "gemini-3.1-flash-lite": [(date(2000, 1, 1), 0.25, 0.025, 1.50)],
+}
+
+
+def cost(model, input_tokens, cached_tokens, output_tokens, day=None):
+    # An unknown model is priced as Flash, so cost is never silently zero.
+    price = [p for p in PRICES.get(model, _FLASH) if p[0] <= (day or date.today())][-1]
+    fresh = input_tokens - cached_tokens
+    return (fresh * price[1] + cached_tokens * price[2] + output_tokens * price[3]) / 1_000_000
+
+
+@lru_cache
+def client():
+    if not config.GEMINI_API_KEY:
+        raise RuntimeError("GEMINI_API_KEY is not set")
+    return genai.Client(api_key=config.GEMINI_API_KEY, http_options=types.HttpOptions(
+        timeout=20_000, retry_options=types.HttpRetryOptions(attempts=1)))
+
+
+_busy_until = {}  # model -> time; skips a model that just failed, so users do not wait for it again
+
+
+def _call(contents, options):
+    """Tries the main model, then the backups. Returns (response, model used)."""
+    models = list(dict.fromkeys([config.GEMINI_MODEL, *config.GEMINI_BACKUPS]))
+    ready = [m for m in models if _busy_until.get(m, 0) < time.time()]
+    for model in ready or models:
+        try:
+            return client().models.generate_content(model=model, contents=contents, config=options), model
+        except (errors.APIError, httpx.TransportError) as e:
+            code = getattr(e, "code", None)
+            if code in (400, 401, 403):  # our mistake or a bad key: another model will not help
+                raise
+            log.warning("%s failed (%s %s), trying the next model", model, type(e).__name__, code)
+            _busy_until[model] = time.time() + 60
+            problem = e
+    raise problem
+
+
+def generate(stage, calls, contents, system, tools=None, schema=None):
+    """Runs one model call and adds its usage to `calls`."""
+    options = {}
+    if tools:
+        options["tools"] = [types.Tool(function_declarations=tools)]
+        options["automatic_function_calling"] = types.AutomaticFunctionCallingConfig(disable=True)
+    if schema:
+        options.update(response_mime_type="application/json", response_json_schema=schema)
+    response, model = _call(contents, types.GenerateContentConfig(
+        system_instruction=system, thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.LOW), **options))
+    u = response.usage_metadata
+    inp, cached = (u.prompt_token_count or 0), (u.cached_content_token_count or 0)
+    out = (u.candidates_token_count or 0) + (u.thoughts_token_count or 0)
+    calls.append({"stage": stage, "model": model, "input_tokens": inp, "cached_tokens": cached,
+                  "output_tokens": out, "cost_usd": cost(model, inp, cached, out)})
+    return response
+
+
+def generate_json(stage, calls, prompt, system, schema):
+    return json.loads(generate(stage, calls, prompt, system, schema=schema).text)

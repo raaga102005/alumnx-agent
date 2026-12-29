@@ -1,0 +1,123 @@
+"""Stand-ins for Gemini and the Alumnx Jobs portal, so tests need no keys and cost nothing.
+The jobs portal is a real MCP server running in memory; its jobs are made up."""
+import io
+import json
+
+import docx
+from fpdf import FPDF
+from google.genai import errors, types
+from mcp.server import MCPServer
+
+RESUME = """Asha Example
+asha.cv@example.org | +91 98765 43210 | 2019-2023
+Python developer with 3 years of experience.
+Skills: Python, FastAPI, SQL, JavaScript, LangChain
+Work: Backend Developer at Sample Soft, 2021 to 2024
+Education: B.Tech in Computer Science"""
+PROFILE = {"is_resume": True, "headline": "Python developer, 3 years", "skills": ["Python", "FastAPI", "SQL"],
+           "years_experience": 3, "roles": ["Backend Developer"], "education": ["B.Tech Computer Science"],
+           "job_titles": ["Python Developer", "AI Engineer"]}
+JOBS = [
+    {"title": "Data Entry Clerk", "company": "Dummy Corp", "location": "Pune", "url": "https://alumnx.com/jobs/1", "description": "Typing"},
+    {"title": "AI Engineer", "company": "Sample AI", "location": "Hyderabad", "url": "https://alumnx.com/jobs/2", "description": "Python, LangChain"},
+    {"title": "Python Developer", "company": "Test Labs", "location": "Remote", "url": "https://alumnx.com/jobs/3", "description": "Python, FastAPI"},
+    {"title": "Bad Link", "company": "Nope", "location": "", "url": "javascript:alert(1)", "description": ""},
+]
+SCORES = {"Data Entry Clerk": 5, "AI Engineer": 70, "Python Developer": 95}
+portal_calls = []
+
+
+def as_portal_text(jobs):
+    """Copies the real portal's answer format, seen on 29 Dec 2026."""
+    return "Here are jobs:\n\n" + "\n\n".join(
+        f"{i}. **{j['title']}** at {j['company']}\n   Experience: 2+ yrs | Location: {j['location']}, India | India | Skills: Python, SQL\n"
+        f"   Apply: {j['url']}" for i, j in enumerate(jobs, 1))
+
+
+def portal():
+    server = MCPServer("Alumnx Jobs stand-in")
+
+    @server.tool()
+    def search_jobs_by_keyword(keyword: str) -> str:
+        portal_calls.append(("keyword", keyword))
+        return as_portal_text([j for j in JOBS if keyword.lower() in j["title"].lower()])
+
+    @server.tool()
+    def search_jobs_by_resume(resumeText: str, topN: int = 10) -> str:
+        portal_calls.append(("resume", resumeText))
+        return as_portal_text(JOBS)
+
+    @server.tool()
+    def post_job(title: str) -> str:
+        portal_calls.append(("POST_JOB", title))
+        return "posted"
+
+    return server
+
+
+class FakeGemini:
+    """Answers like Gemini would, in the real response format. `requests` records what it was sent."""
+
+    def __init__(self):
+        self.models, self.requests, self.broken, self.no_ranking = self, [], False, False
+
+    def generate_content(self, model, contents, config):
+        if self.broken is True or self.broken == model:
+            raise errors.ServerError(503, {"error": {"message": "busy"}})
+        self.requests.append((contents, config))
+        part = types.Part(text=self._text(contents, config))
+        if part.text == "CALL_KEYWORD":
+            part = types.Part(function_call=types.FunctionCall(name="search_jobs_by_keyword", args={"keyword": "AI Engineer"}))
+        elif part.text == "CALL_RESUME":
+            part = types.Part(function_call=types.FunctionCall(name="search_jobs_by_resume", args={}))
+        return types.GenerateContentResponse(
+            candidates=[types.Candidate(content=types.Content(role="model", parts=[part]))],
+            usage_metadata=types.GenerateContentResponseUsageMetadata(
+                prompt_token_count=1000, cached_content_token_count=400, candidates_token_count=80, thoughts_token_count=20))
+
+    def _text(self, contents, config):
+        schema = config.response_json_schema
+        if schema and "is_resume" in schema.get("properties", {}):
+            return json.dumps({**PROFILE, "is_resume": "Skills" in contents})
+        if schema and schema["type"] == "array":
+            if self.no_ranking:
+                raise errors.ServerError(503, {"error": {"message": "busy"}})
+            listed = [line for line in contents.splitlines() if line.startswith("[") and "] " in line]
+            out = []
+            for i, line in enumerate(listed):
+                n = next(v for k, v in SCORES.items() if k in line)
+                out.append({"job": i, "skills": n, "experience": n, "role": n, "why": "You know Python.", "missing": "LangChain"})
+            return json.dumps(out + [{**out[0], "job": 99}])  # 99 is a job that does not exist
+        if schema:
+            last = contents.lower().split("user:")[-1]
+            mood = "happy" if "thanks" in last else "not_happy" if "useless" in last else "neutral"
+            return json.dumps({"category": "Programs and fees" if "cost" in last else "Other", "sentiment": mood})
+        if isinstance(contents, str):
+            return "The user is a Python developer who asked many questions."
+        last = contents[-1].parts[0]
+        if last.function_response:
+            return "I found some jobs for you." if "jobs" in last.function_response.response else "Sorry, that did not work."
+        text = last.text.lower()
+        if "suit me" in text:
+            return "CALL_RESUME"
+        if "job" in text:
+            return "CALL_KEYWORD"
+        if "cost" in text:
+            return "The Standard plan is ₹20,060 including GST.\nSource: The two plans"
+        return "I don't have that in the Alumnx Knowledge Base."
+
+
+def resume_pdf(text=RESUME):
+    pdf = FPDF()
+    pdf.add_page()
+    pdf.set_font("Helvetica", size=12)
+    pdf.multi_cell(0, 8, text)
+    return bytes(pdf.output())
+
+
+def resume_docx(text=RESUME):
+    out, document = io.BytesIO(), docx.Document()
+    document.add_paragraph(text[:150])
+    document.add_table(1, 1).rows[0].cells[0].text = text[150:]
+    document.save(out)
+    return out.getvalue()

@@ -1,0 +1,89 @@
+import pytest
+
+from app import db, jobs, resume
+from tests import fakes
+
+
+def upload(user, data, name="cv.pdf"):
+    cid = user.post("/api/conversations").json()["id"]
+    return user.post(f"/api/conversations/{cid}/resume", files={"file": (name, data)})
+
+
+@pytest.mark.parametrize("data,name", [(fakes.resume_pdf(), "cv.pdf"), (fakes.resume_docx(), "cv.docx")])
+def test_upload_gives_ranked_jobs(user, data, name):
+    r = upload(user, data, name)
+    assert r.status_code == 200, r.text
+    reply = r.json()["messages"][-1]
+    assert [j["title"] for j in reply["jobs"]] == ["Python Developer", "AI Engineer"]  # re-ranked, poor fit dropped
+    assert reply["jobs"][0]["score"] == 95 and reply["jobs"][0]["why"]
+    assert {s["stage"] for s in reply["usage"]["stages"]} == {"resume reading", "job ranking"}
+
+
+def test_contacts_never_leave_and_nothing_raw_is_stored(user, gemini):
+    upload(user, fakes.resume_pdf(), "Asha Example.pdf")
+    sent = str(gemini.requests) + str(fakes.portal_calls)
+    stored = str(db.rows(db.profiles.select())) + str(db.rows(db.messages.select()))
+    for private in ("asha.cv@example.org", "98765"):
+        assert private not in sent and private not in stored
+    assert "Asha" not in stored
+
+
+def test_contact_removal_keeps_years():
+    out = resume.remove_contacts("a.b@c.co.in +91 98765 43210 (040) 2345-6789 2019-2023 worked 2021 - 2024")
+    assert out.count("[phone]") == 2 and "[email]" in out and "2019-2023" in out and "2021 - 2024" in out
+
+
+@pytest.mark.parametrize("data,name,message", [
+    (b"hello" * 50, "cv.txt", "PDF or a Word"), (b"%PDF-broken", "cv.pdf", "could not"),
+    (fakes.resume_pdf("hi"), "scan.pdf", "text version"), (b"%PDF-" + b"0" * (4 * 1024 * 1024 + 1), "big.pdf", "too big")])
+def test_bad_files_are_explained(user, data, name, message):
+    r = upload(user, data, name)
+    assert r.status_code == 400 and message in r.json()["detail"]
+
+
+def test_not_a_resume(user):
+    r = upload(user, fakes.resume_pdf("A recipe for lemon rice with peanuts and curry leaves. " * 5))
+    assert "does not look like a resume" in r.json()["messages"][-1]["text"]
+    assert user.get("/api/me").json()["resume"] is None
+
+
+def test_saved_profile_is_used_later_and_can_be_deleted(user, chat):
+    upload(user, fakes.resume_pdf())
+    assert chat("find jobs that suit me").json()["messages"][-1]["jobs"][0]["title"] == "Python Developer"
+    user.delete("/api/resume")
+    assert not chat("find jobs that suit me").json()["messages"][-1]["jobs"]
+
+
+def test_post_job_is_blocked(gemini):
+    with pytest.raises(jobs.JobsError):
+        jobs.search([("post_job", "x")])
+    assert fakes.portal_calls == []
+
+
+def test_unsafe_links_are_dropped(gemini):
+    assert all(j["link"].startswith("https://") for j in jobs.search([("search_jobs_by_resume", "x")]))
+
+
+def test_real_portal_format_is_understood():
+    text = """Here are jobs matching "AI Engineer":
+
+1. **Senior AI/ML Engineer**
+   Mode: office | Location: Bengaluru, India | India | Experience: 10+ yrs
+   Apply: https://alumnx.com/jobs/8dd0c91d
+
+2. **Forward Deployed Engineer \u2013 Agentic AI** at PRISM
+   Experience: Fresher | Location: Gurugram, India | Skills: Python, LangChain
+   Apply: https://alumnx.com/jobs/c82517c3"""
+    first, second = jobs.parse(text)
+    assert first["title"] == "Senior AI/ML Engineer" and first["location"] == "Bengaluru, India"
+    assert first["experience"] == "10+ yrs" and first["company"] == ""
+    assert second["company"] == "PRISM" and second["skills"] == "Python, LangChain"
+    assert second["link"] == "https://alumnx.com/jobs/c82517c3"
+    assert jobs.parse("No jobs found.") == []
+
+
+def test_jobs_are_still_shown_when_scoring_fails(user, gemini):
+    gemini.no_ranking = True
+    reply = upload(user, fakes.resume_pdf()).json()["messages"][-1]
+    assert len(reply["jobs"]) == 3 and reply["jobs"][0]["score"] == ""
+    assert "could not score" in reply["text"]

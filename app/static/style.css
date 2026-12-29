@@ -1,0 +1,90 @@
+*{box-sizing:border-box}
+:root{--green:#0b7a66;--dark:#0a4f44;--line:#dfe5e3;--soft:#f3f6f5;--ink:#14211e;--muted:#566662;--mine:#d8f5cf;--wall:#ece6dc;--bad:#a32116}
+body{margin:0;font:15px/1.45 "Segoe UI",system-ui,sans-serif;color:var(--ink);background:var(--soft)}
+[hidden]{display:none!important}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;border-radius:8px;padding:8px 12px}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+a{color:var(--green)}
+.primary{background:var(--green);color:#fff;font-weight:600}
+.primary:hover{background:var(--dark)}
+.error{color:var(--bad)}
+/* sign-in */
+#login{max-width:360px;margin:12vh auto;padding:28px;background:#fff;border:1px solid var(--line);border-radius:14px}
+#login h1{margin:0 0 4px;font-size:24px}
+#login p{margin:0 0 16px;color:var(--muted)}
+#login p.error{color:var(--bad);margin:12px 0 0}
+#login label{display:block;margin-bottom:12px;font-weight:600}
+#login input{display:block;width:100%;margin-top:4px;padding:10px;border:1px solid #aebbb7;border-radius:8px;font-weight:400}
+#login .row{display:flex;gap:8px}
+/* chat */
+#app{display:grid;grid-template-columns:300px 1fr;height:100dvh;background:#fff}
+#side{min-width:0;display:flex;flex-direction:column;border-right:1px solid var(--line);min-height:0}
+#side header,#chat header{height:60px;flex:none;display:flex;align-items:center;gap:10px;padding:0 14px;background:var(--soft);border-bottom:1px solid var(--line)}
+#side header b{flex:1;font-size:17px}
+#list{flex:1;overflow:auto}
+.chat{display:flex;border-bottom:1px solid var(--soft)}
+.chat.on{background:#e4efec}
+.chat button:first-child{flex:1;min-width:0;text-align:left;padding:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:0}
+.chat .del{color:var(--muted)}
+#me{padding:12px 14px;border-top:1px solid var(--line);font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+#me button{padding:4px 0;margin-right:14px;color:var(--green);text-decoration:underline}
+#chat{display:flex;flex-direction:column;min-width:0;min-height:0}
+#chat header div{flex:1;min-width:0}
+#chat header small{display:block;color:var(--muted)}
+#menu{display:none}
+#log{flex:1;overflow:auto;padding:18px 6%;background:var(--wall)}
+.m{max-width:min(620px,86%);width:fit-content;margin:0 0 10px;padding:8px 12px;background:#fff;border-radius:10px;border-top-left-radius:2px;overflow-wrap:anywhere}
+.m.user{margin-left:auto;background:var(--mine);border-radius:10px;border-top-right-radius:2px}
+.m p{margin:0;white-space:pre-wrap}
+.m .src{margin-top:6px;font-size:13px;color:var(--muted)}
+.meta{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:center;margin-top:6px;font-size:12px;color:var(--muted)}
+.meta .rate{padding:2px 9px;border:1px solid var(--line);border-radius:99px;font-size:12px}
+.meta .rate[aria-pressed=true]{background:var(--green);border-color:var(--green);color:#fff}
+.meta time{margin-left:auto}
+details{font-size:12px;color:var(--muted);margin-top:4px}
+summary{cursor:pointer}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:6px 10px 6px 0;border-bottom:1px solid var(--line);font-weight:400}
+th{color:var(--muted)}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.job{margin-top:8px;padding:10px 12px;border:1px solid var(--line);border-radius:8px}
+.job b{display:block}
+.job .fit{float:right;margin-left:10px;font-weight:600;color:var(--green)}
+.job small{display:block;color:var(--muted)}
+.job div{margin:4px 0}
+#hello{max-width:460px;margin:8vh auto;padding:22px;background:#fff;border-radius:12px;text-align:center}
+#hello button{display:block;width:100%;margin-top:8px;border:1px solid var(--line);color:var(--green)}
+#note{padding:8px 16px;background:#fdeceA;color:var(--bad)}
+#form{display:flex;gap:8px;align-items:flex-end;padding:10px 14px;background:var(--soft)}
+#text{flex:1;resize:none;max-height:140px;padding:10px 14px;border:1px solid var(--line);border-radius:20px;background:#fff}
+#clip{font-size:20px;padding:8px 10px}
+@media(max-width:760px){#app{grid-template-columns:minmax(0,1fr)}#side{display:none}#app.side #side{display:flex}#app.side #chat{display:none}#menu{display:block}#log{padding:14px 12px}}
+/* dashboard */
+#dash{max-width:1120px;margin:0 auto;padding:24px 20px 60px}
+#dash>header{display:flex;align-items:baseline;gap:16px;margin-bottom:18px}
+#dash h1{flex:1;margin:0;font-size:26px}
+#dash h2{margin:0 0 2px;font-size:17px}
+#dash .sub{margin:0 0 14px;color:var(--muted);font-size:13px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:12px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px 18px;min-width:0}
+.tiles b{display:block;font-size:26px;font-weight:600}
+.tiles span{color:var(--muted)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+.bar{display:grid;grid-template-columns:140px 1fr 84px;gap:10px;align-items:center;margin:9px 0}
+.bar i{display:block;height:14px;background:var(--green);border-radius:0 4px 4px 0}
+.bar span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.cols{display:flex;align-items:flex-end;gap:6px;height:150px;border-bottom:1px solid #aebbb7}
+.cols button{flex:1;max-width:46px;height:100%;padding:0;display:flex;align-items:flex-end;border-radius:0}
+.cols i{display:block;width:100%;min-height:2px;background:var(--green);border-radius:4px 4px 0 0}
+.cols button:hover i,.cols button:focus i{background:var(--dark)}
+.tip{min-height:22px;margin-top:8px;font-size:13px;color:var(--muted)}
+.wide{overflow-x:auto}
+.link{padding:0;color:var(--green);text-decoration:underline;text-align:left}
+dialog{width:min(760px,94vw);max-height:88vh;border:0;border-radius:14px;padding:0}
+dialog::backdrop{background:#0007}
+dialog header{position:sticky;top:0;display:flex;align-items:center;gap:10px;padding:12px 18px;background:#fff;border-bottom:1px solid var(--line)}
+dialog header b{flex:1}
+#detail{padding:16px;background:var(--wall)}
+@media(max-width:760px){.two{grid-template-columns:1fr}.bar{grid-template-columns:112px 1fr 70px}}
