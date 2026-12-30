@@ -85,6 +85,13 @@ kb_parts = Table(
 )
 
 
+job_needs = Table(
+    "job_needs", meta,
+    Column("hash", String(64), primary_key=True),  # of the job's text, so a changed job is read again
+    Column("skills", JSON, nullable=False),
+)
+
+
 def _engine():
     url = config.DATABASE_URL
     if url.startswith("sqlite"):
@@ -144,6 +151,17 @@ def nearest_kb(vector, limit):
         return sum(x * y for x, y in zip(a, b)) / (math.hypot(*a) * math.hypot(*b) or 1)
     found = rows(text("SELECT text, embedding FROM kb_parts"))
     return [r["text"] for r in sorted(found, key=lambda r: -cosine(json.loads(r["embedding"]), vector))[:limit]]
+
+
+def get_job_needs(hashes):
+    return {r["hash"]: r["skills"] for r in rows(select(job_needs).where(job_needs.c.hash.in_(hashes)))}
+
+
+def save_job_needs(needs):
+    with engine.begin() as c:
+        for key, skills in needs.items():
+            c.execute(job_needs.delete().where(job_needs.c.hash == key))
+            c.execute(job_needs.insert().values(hash=key, skills=skills))
 
 
 def create_conversation(user, title):

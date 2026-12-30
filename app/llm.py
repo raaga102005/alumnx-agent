@@ -101,9 +101,9 @@ def embed(stage, calls, texts, task):
     return [e.values for e in response.embeddings]
 
 
-def generate(stage, calls, contents, system, tools=None, schema=None):
-    """Runs one model call and adds its usage to `calls`."""
-    options = {}
+def generate(stage, calls, contents, system, tools=None, schema=None, steady=False):
+    """Runs one model call and adds its usage to `calls`. `steady` asks for the same answer to the same question."""
+    options = {"temperature": 0, "seed": 1} if steady else {}
     if tools:
         options["tools"] = [types.Tool(function_declarations=tools)]
         options["automatic_function_calling"] = types.AutomaticFunctionCallingConfig(disable=True)
@@ -119,5 +119,5 @@ def generate(stage, calls, contents, system, tools=None, schema=None):
     return response
 
 
-def generate_json(stage, calls, prompt, system, schema):
-    return json.loads(generate(stage, calls, prompt, system, schema=schema).text)
+def generate_json(stage, calls, prompt, system, schema, steady=False):
+    return json.loads(generate(stage, calls, prompt, system, schema=schema, steady=steady).text)

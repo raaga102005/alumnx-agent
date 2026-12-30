@@ -15,8 +15,9 @@ def test_upload_gives_ranked_jobs(user, data, name):
     assert r.status_code == 200, r.text
     reply = r.json()["messages"][-1]
     assert [j["title"] for j in reply["jobs"]] == ["Python Developer", "AI Engineer"]  # re-ranked, poor fit dropped
-    assert reply["jobs"][0]["score"] == 95 and reply["jobs"][0]["why"]
-    assert {s["stage"] for s in reply["usage"]["stages"]} == {"resume reading", "job ranking"}
+    assert reply["jobs"][0]["score"] == 88 and reply["jobs"][0]["why"] == "You have Python, SQL and FastAPI, which this job needs."
+    assert reply["jobs"][0]["missing"] == "Prompt engineering"  # Gemini claimed it, but it is not in the resume
+    assert {s["stage"] for s in reply["usage"]["stages"]} == {"resume reading", "job reading", "job ranking"}
 
 
 def test_contacts_never_leave_and_nothing_raw_is_stored(user, gemini):
@@ -101,7 +102,7 @@ def test_follow_up_sees_missing_skills(user, gemini):
     upload(user, fakes.resume_pdf())
     cid = user.get("/api/conversations").json()[0]["id"]
     user.post(f"/api/conversations/{cid}/messages", json={"text": "Which skill should I learn first?"})
-    assert "skills to build: LangChain" in str(gemini.requests[-1][0])
+    assert "skills to build: Prompt engineering" in str(gemini.requests[-1][0])
 
 
 def test_resume_is_used_when_the_keyword_finds_nothing(user, chat, gemini):
@@ -109,3 +110,22 @@ def test_resume_is_used_when_the_keyword_finds_nothing(user, chat, gemini):
     upload(user, fakes.resume_pdf())
     assert chat("find plumber jobs").json()["messages"][-1]["jobs"][0]["title"] == "Python Developer"
     assert "Nothing matched the words" in str(gemini.requests[-1])
+
+
+def test_each_job_is_read_only_once(user):
+    upload(user, fakes.resume_pdf())
+    again = upload(user, fakes.resume_pdf()).json()["messages"][-1]
+    # The fake jobs have no description, so they are read again. Real ones have one and are saved.
+    assert "job reading" in {s["stage"] for s in again["usage"]["stages"]}
+    found = [{"title": "AI Engineer", "skills": "", "description": "Build agents"}]
+    calls = []
+    jobs.add_needs(found, calls)
+    jobs.add_needs(found, calls)
+    assert len(calls) == 1 and found[0]["needs"] == fakes.NEEDS["AI Engineer"]
+
+
+@pytest.mark.parametrize("asked,years,score", [
+    ("3-7 yrs", 3, 100), ("3-7 yrs", 2, 70), ("10+ yrs", 3, 0), ("2+ yrs", 9, 100), ("3-7 yrs", 9, 70),
+    ("Fresher", 0.5, 100), ("Fresher", 12, 40), ("", 5, 60)])
+def test_experience_is_scored_by_code(asked, years, score):
+    assert jobs.experience_score(asked, years) == score

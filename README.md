@@ -16,7 +16,7 @@ User → Context (the most relevant parts of the Alumnx document, resume profile
 |---|---|
 | `app/agent.py` | The agent: instructions, memory and tool calls |
 | `app/knowledge.py` | Splits the Alumnx document, stores the parts and finds the relevant ones |
-| `app/jobs.py` | Searches Alumnx Jobs through MCP and ranks the results |
+| `app/jobs.py` | Searches Alumnx Jobs through MCP, scores and ranks the results |
 | `app/resume.py` | Reads a resume into a short profile |
 | `app/analysis.py` | Question type, AI sentiment and dashboard numbers |
 | `app/llm.py` | The only file that calls Gemini, so every token is counted |
@@ -70,7 +70,7 @@ To load a newer Knowledge Base, run `python scripts/sync_kb.py`, then `python -m
 - **pgvector in Supabase, not a separate vector database.** Supabase is already the database, and there are only about 45 parts. Chroma would need its own server, because Vercel does not keep files between requests.
 - **If the search fails, the whole document is sent.** That costs more for one question, but the user still gets an answer.
 - **The resume is read on upload**, not by an agent decision, because an upload always needs reading.
-- **Gemini scores jobs, code sorts them.** Each job gets 0 to 100 for skills (50%), experience (30%) and role (20%). Gemini knows that JS and JavaScript are the same; code keeps the order predictable. Links always come from the portal, never from the model.
+- **Gemini compares skills, code checks and scores.** Gemini reads the main skills each job needs once, and the list is saved, so everyone is scored against the same list. It then says which of them the person has and must point to a skill in the resume as proof. Code drops any claim without real proof, then scores skills (50%), experience (30%) and role (20%), sorts the jobs and writes the reason. Links always come from the portal, never from the model.
 - **Human feedback and AI sentiment are stored separately** and never added together.
 - **Gemini 3.1 Flash-Lite for every step**, because it is the cheapest option and passed the 30 test questions.
 - **Backup model.** If the main Gemini model is busy or over its limit, the next one answers (`GEMINI_BACKUPS`). Cost is recorded for the model that was really used.

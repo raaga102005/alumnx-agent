@@ -25,7 +25,8 @@ JOBS = [
     {"title": "Python Developer", "company": "Test Labs", "location": "Remote", "url": "https://alumnx.com/jobs/3", "description": "Python, FastAPI"},
     {"title": "Bad Link", "company": "Nope", "location": "", "url": "javascript:alert(1)", "description": ""},
 ]
-SCORES = {"Data Entry Clerk": 5, "AI Engineer": 70, "Python Developer": 95}
+NEEDS = {"Data Entry Clerk": ["Typing"], "AI Engineer": ["Python", "LangGraph", "Prompt engineering"],
+         "Python Developer": ["Python", "SQL", "FastAPI", "Prompt engineering"]}
 portal_calls = []
 
 
@@ -97,15 +98,17 @@ class FakeGemini:
         schema = config.response_json_schema
         if schema and "is_resume" in schema.get("properties", {}):
             return json.dumps({**PROFILE, "is_resume": "Skills" in contents})
-        if schema and schema["type"] == "array":
+        if schema and schema["type"] == "array":  # the skills each job needs
+            titles = [line for line in contents.splitlines() if line.startswith("[")]
+            out = [{"job": i, "skills": next(v for k, v in NEEDS.items() if k in line)} for i, line in enumerate(titles)]
+            return json.dumps(out + [{**out[0], "job": 99}])  # 99 is a job that does not exist
+        if schema and "roles" in schema.get("properties", {}):
             if self.no_ranking:
                 raise errors.ServerError(503, {"error": {"message": "busy"}})
-            listed = [line for line in contents.splitlines() if line.startswith("[") and "] " in line]
-            out = []
-            for i, line in enumerate(listed):
-                n = next(v for k, v in SCORES.items() if k in line)
-                out.append({"job": i, "skills": n, "experience": n, "role": n, "why": "You know Python.", "missing": "LangChain"})
-            return json.dumps(out + [{**out[0], "job": 99}])  # 99 is a job that does not exist
+            skills, titles = [re.findall(r"(?m)^\[(\d+)\] (.+)", part) for part in contents.split("<jobs>")]
+            # Claims every skill is there and "proves" it with its own name, as a careless model would.
+            return json.dumps({"skills": [{"skill": int(i), "proof": name, "level": "has"} for i, name in skills],
+                               "roles": [{"job": int(i), "role": "different" if "Entry" in t else "same"} for i, t in titles]})
         if schema:
             last = contents.lower().split("user:")[-1]
             mood = "happy" if "thanks" in last else "not_happy" if "useless" in last else "neutral"
