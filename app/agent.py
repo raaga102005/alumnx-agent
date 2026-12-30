@@ -1,5 +1,6 @@
 """The agent: Gemini with the relevant parts of the Alumnx document, the user's context and two job tools."""
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 
 from google.genai import types
@@ -71,11 +72,20 @@ def _history(messages, summary_upto):
     return contents
 
 
+def _tidy_source(text):
+    """"Source: [Programs > Mentorship]" becomes "Source: Mentorship"."""
+    return re.sub(r"^Source: *\[?(?:.* > )?(.*?)\]?\.?\s*$", r"Source: \1", text, flags=re.M)
+
+
 def _run_tool(call, profile, calls):
     """Returns (what Gemini sees, the jobs to show)."""
+    nothing_for_keyword = False
     try:
         if call.name == "search_jobs_by_keyword":
             found = jobs.by_keyword(str((call.args or {}).get("keyword", ""))[:80], profile, calls)
+            if not found and profile:  # the portal matches few job titles, so use the resume instead
+                nothing_for_keyword = True
+                found = jobs.by_resume(profile, calls)
         elif call.name == "search_jobs_by_resume":
             if not profile:
                 return {"error": "No resume uploaded yet. Ask the user to attach one."}, []
@@ -89,6 +99,8 @@ def _run_tool(call, profile, calls):
     if found and not found[0].get("score"):
         output["note"] = ("These jobs were NOT compared with the user's resume. Do not say they fit. If a resume is uploaded, "
                           "say you could not score them just now and to check the experience each job asks for.")
+    if nothing_for_keyword and found:
+        output["about_this_search"] = "Nothing matched the words the user asked for. These come from their resume instead. Say so."
     return output, found
 
 
@@ -105,7 +117,7 @@ def reply(conversation, messages, profile, calls):
                                 tools=None if last else TOOLS)
         if not response.function_calls:
             text = (response.text or "").strip() or "Sorry, I could not answer that. Could you ask it another way?"
-            return text, [jobs.card(j) for j in list(shown.values())[:5]]
+            return _tidy_source(text), [jobs.card(j) for j in list(shown.values())[:5]]
         contents.append(response.candidates[0].content)
         results = []
         for call in response.function_calls:

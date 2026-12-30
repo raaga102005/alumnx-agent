@@ -88,3 +88,9 @@ def test_whole_document_is_used_if_search_fails(chat, gemini):
     gemini.no_search = True
     assert chat("What does it cost?").status_code == 200
     assert knowledge.FULL_TEXT in gemini.requests[-1][1].system_instruction[1]
+
+
+def test_source_line_is_short():
+    from app.agent import _tidy_source
+    assert _tidy_source("It is free.\nSource: [Programs > Mentorship]") == "It is free.\nSource: Mentorship"
+    assert _tidy_source("Source: FDE Talent Hunt") == "Source: FDE Talent Hunt"

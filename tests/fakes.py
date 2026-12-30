@@ -71,6 +71,8 @@ class FakeGemini:
         part = types.Part(text=self._text(contents, config))
         if part.text == "CALL_KEYWORD":
             part = types.Part(function_call=types.FunctionCall(name="search_jobs_by_keyword", args={"keyword": "AI Engineer"}))
+        elif part.text == "CALL_NOTHING":
+            part = types.Part(function_call=types.FunctionCall(name="search_jobs_by_keyword", args={"keyword": "Plumber"}))
         elif part.text == "CALL_RESUME":
             part = types.Part(function_call=types.FunctionCall(name="search_jobs_by_resume", args={}))
         return types.GenerateContentResponse(
@@ -116,6 +118,8 @@ class FakeGemini:
         text = last.text.lower()
         if "suit me" in text:
             return "CALL_RESUME"
+        if "plumber" in text:
+            return "CALL_NOTHING"
         if "job" in text:
             return "CALL_KEYWORD"
         if "cost" in text:

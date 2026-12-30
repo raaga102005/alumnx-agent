@@ -102,3 +102,10 @@ def test_follow_up_sees_missing_skills(user, gemini):
     cid = user.get("/api/conversations").json()[0]["id"]
     user.post(f"/api/conversations/{cid}/messages", json={"text": "Which skill should I learn first?"})
     assert "skills to build: LangChain" in str(gemini.requests[-1][0])
+
+
+def test_resume_is_used_when_the_keyword_finds_nothing(user, chat, gemini):
+    assert not chat("find plumber jobs").json()["messages"][-1]["jobs"]  # no resume yet, so nothing to fall back on
+    upload(user, fakes.resume_pdf())
+    assert chat("find plumber jobs").json()["messages"][-1]["jobs"][0]["title"] == "Python Developer"
+    assert "Nothing matched the words" in str(gemini.requests[-1])
