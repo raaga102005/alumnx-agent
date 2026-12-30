@@ -1,6 +1,7 @@
 """The only place that talks to Gemini, so every call's tokens and cost are always recorded."""
 import json
 import logging
+import threading
 import time
 from datetime import date
 from functools import lru_cache
@@ -21,6 +22,7 @@ PRICES = {
     "gemini-3.6-flash": _FLASH,
     "gemini-3.5-flash-lite": [(date(2000, 1, 1), 0.30, 0.03, 2.50)],
     "gemini-3.1-flash-lite": [(date(2000, 1, 1), 0.25, 0.025, 1.50)],
+    "gemini-embedding-2": [(date(2000, 1, 1), 0.20, 0.20, 0)],
 }
 
 
@@ -32,11 +34,19 @@ def cost(model, input_tokens, cached_tokens, output_tokens, day=None):
 
 
 @lru_cache
-def client():
+def _new_client():
     if not config.GEMINI_API_KEY:
         raise RuntimeError("GEMINI_API_KEY is not set")
     return genai.Client(api_key=config.GEMINI_API_KEY, http_options=types.HttpOptions(
         timeout=20_000, retry_options=types.HttpRetryOptions(attempts=1)))
+
+
+_client_lock = threading.Lock()
+
+
+def client():
+    with _client_lock:  # without this, simultaneous first requests make several clients and all but one get closed
+        return _new_client()
 
 
 _busy_until = {}  # model -> time; skips a model that just failed, so users do not wait for it again
@@ -72,6 +82,23 @@ def _call(contents, options):
             raise problem
         time.sleep(RETRY_WAIT)
         queue = overloaded
+
+
+EMBEDDING_MODEL = "gemini-embedding-2"
+EMBEDDING_SIZE = 768
+
+
+def embed(stage, calls, texts, task):
+    """Turns each text into numbers that represent its meaning, and adds the usage to `calls`."""
+    response = client().models.embed_content(
+        model=EMBEDDING_MODEL, contents=[types.Content(parts=[types.Part(text=t)]) for t in texts],
+        config=types.EmbedContentConfig(task_type=task, output_dimensionality=EMBEDDING_SIZE,
+                                        http_options=types.HttpOptions(timeout=10_000)))
+    used = response.usage_metadata
+    inp = (used and used.prompt_token_count) or sum(len(t) // 4 for t in texts)
+    calls.append({"stage": stage, "model": EMBEDDING_MODEL, "input_tokens": inp, "cached_tokens": 0,
+                  "output_tokens": 0, "cost_usd": cost(EMBEDDING_MODEL, inp, 0, 0)})
+    return [e.values for e in response.embeddings]
 
 
 def generate(stage, calls, contents, system, tools=None, schema=None):

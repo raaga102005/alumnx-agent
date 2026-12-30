@@ -10,4 +10,4 @@ if "Alumnx" not in text or len(text) < 5000:
 path = Path(__file__).parent.parent / "app" / "knowledge_base.txt"
 changed = not path.exists() or path.read_text(encoding="utf-8") != text
 path.write_text(text, encoding="utf-8", newline="\n")
-print(f"{'Updated' if changed else 'No change'}: {len(text.split())} words")
+print(f"{'Updated' if changed else 'No change'}: {len(text.split())} words. Next: python -m scripts.index_kb")

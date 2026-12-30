@@ -1,4 +1,4 @@
-from app import db
+from app import db, knowledge, llm
 from tests import fakes
 
 
@@ -6,15 +6,16 @@ def test_answer_has_source_tokens_and_cost(chat):
     view = chat("What does it cost?").json()
     reply = view["messages"][-1]
     assert "20,060" in reply["text"] and "Source:" in reply["text"]
-    assert reply["usage"]["input"] == 1000 and reply["usage"]["output"] == 100
-    assert reply["usage"]["cost"] > 0 and reply["usage"]["stages"][0]["stage"] == "answer"
+    assert reply["usage"]["input"] >= 1000 and reply["usage"]["output"] == 100
+    assert reply["usage"]["cost"] > 0 and [s["stage"] for s in reply["usage"]["stages"]] == ["knowledge search", "answer"]
 
 
 def test_knowledge_base_and_history_reach_gemini(chat, gemini):
-    chat("What does it cost?")
+    chat("What is the fee for the Accelerator with Placement Support?")
     chat("And the other one?")
     contents, config = gemini.requests[-1]
-    assert "₹25,000" in config.system_instruction[0]
+    assert "₹25,000" in config.system_instruction[1]  # found through the previous question
+    assert len(config.system_instruction[1]) < len(knowledge.FULL_TEXT) / 2  # not the whole document
     assert [c.role for c in contents] == ["user", "model", "user"]
 
 
@@ -53,7 +54,7 @@ def test_keyword_search_shows_cards(chat, gemini):
     reply = chat("find AI Engineer jobs").json()["messages"][-1]
     assert [j["title"] for j in reply["jobs"]] == ["AI Engineer"]
     assert reply["jobs"][0]["link"] == "https://alumnx.com/jobs/2"
-    assert len(reply["usage"]["stages"]) == 2
+    assert len(reply["usage"]["stages"]) == 3
     assert fakes.portal_calls == [("keyword", "AI Engineer")]
 
 
@@ -65,9 +66,9 @@ def test_job_portal_failure_still_replies(chat, monkeypatch):
 
 
 def test_backup_model_answers_when_main_is_busy(chat, gemini):
-    gemini.broken = "gemini-3.8-flash"
+    gemini.broken = "gemini-3.1-flash-lite"
     assert "20,060" in chat("What does it cost?").json()["messages"][-1]["text"]
-    assert {u["model"] for u in db.rows(db.usage.select())} == {"gemini-3.5-flash-lite"}  # priced as the model used
+    assert {u["model"] for u in db.rows(db.usage.select())} == {"gemini-3.5-flash-lite", llm.EMBEDDING_MODEL}  # priced as the model used
 
 
 def test_briefly_busy_models_are_tried_again(chat, gemini, monkeypatch):
@@ -75,9 +76,15 @@ def test_briefly_busy_models_are_tried_again(chat, gemini, monkeypatch):
 
     def busy_once(model, contents, config):
         tries.append(model)
-        gemini.broken = len(tries) <= 4  # every model is busy the first time
+        gemini.broken = len(tries) <= 2  # every model is busy the first time
         return real(model=model, contents=contents, config=config)
 
     monkeypatch.setattr(gemini, "generate_content", busy_once)
     assert "20,060" in chat("What does it cost?").json()["messages"][-1]["text"]
-    assert tries[4] == tries[0]
+    assert tries[2] == tries[0]
+
+
+def test_whole_document_is_used_if_search_fails(chat, gemini):
+    gemini.no_search = True
+    assert chat("What does it cost?").status_code == 200
+    assert knowledge.FULL_TEXT in gemini.requests[-1][1].system_instruction[1]

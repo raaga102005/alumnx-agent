@@ -10,11 +10,12 @@ The Alumnx team gets a dashboard with question types, feedback, sentiment, token
 
 ## How it works
 
-User → Context (Alumnx document, resume profile, past chats) → Agent (Gemini with two job tools) → Reply → Database → Dashboard
+User → Context (the most relevant parts of the Alumnx document, resume profile, past chats) → Agent (Gemini with two job tools) → Reply → Database → Dashboard
 
 | File | What it does |
 |---|---|
 | `app/agent.py` | The agent: instructions, memory and tool calls |
+| `app/knowledge.py` | Splits the Alumnx document, stores the parts and finds the relevant ones |
 | `app/jobs.py` | Searches Alumnx Jobs through MCP and ranks the results |
 | `app/resume.py` | Reads a resume into a short profile |
 | `app/analysis.py` | Question type, AI sentiment and dashboard numbers |
@@ -39,6 +40,8 @@ In `.env`, fill in `GEMINI_API_KEY` and `ALUMNX_MCP_URL`, set `DEV_LOGIN=1`, and
 uvicorn app.main:app --reload
 ```
 
+In another terminal, run `python -m scripts.index_kb` once, so the agent can search the Knowledge Base.
+
 Open http://localhost:8000. With `DEV_LOGIN=1` any password works and data is kept in `local.db`.
 
 To look around without any keys, run `python -m tests.demo_server` (made-up answers and jobs).
@@ -55,22 +58,25 @@ python -m evals.run     # 30 questions with known answers, uses your Gemini key
 1. Create a Supabase project. The app creates its own tables the first time it starts.
 2. In Supabase, open Authentication and create two users: a test login for reviewers and one for the dashboard.
 3. Import this repository in Vercel and add every setting from `.env.example` except `DEV_LOGIN`. Use the "Transaction pooler" connection string for `DATABASE_URL`.
-4. Deploy.
+4. Put the same `DATABASE_URL` and `GEMINI_API_KEY` in your own `.env` and run `python -m scripts.index_kb` once. This stores the Knowledge Base in the vector database.
+5. Deploy.
 
-To load a newer Knowledge Base, run `python scripts/sync_kb.py`, then deploy again.
+To load a newer Knowledge Base, run `python scripts/sync_kb.py`, then `python -m scripts.index_kb`, then deploy again. Only the changed parts are sent to Gemini.
 
 ## Why it is built this way
 
 - **One agent.** The work is a chat plus a job search. More agents would add cost and more ways to fail.
-- **No RAG yet.** The Knowledge Base is about 4,700 words, so Gemini gets all of it and no search step can miss an answer. It is sent as an unchanging first part, which Gemini can reuse from its cache at a lower price. If the document grows a lot, RAG would replace that part.
+- **Only the relevant parts are sent (RAG).** The document is split by its own headings, so a fee table or a week of the curriculum is never cut in half. Each part keeps its section name. For each question, the 8 parts closest in meaning go to Gemini instead of the whole document.
+- **pgvector in Supabase, not a separate vector database.** Supabase is already the database, and there are only about 45 parts. Chroma would need its own server, because Vercel does not keep files between requests.
+- **If the search fails, the whole document is sent.** That costs more for one question, but the user still gets an answer.
 - **The resume is read on upload**, not by an agent decision, because an upload always needs reading.
 - **Gemini scores jobs, code sorts them.** Each job gets 0 to 100 for skills (50%), experience (30%) and role (20%). Gemini knows that JS and JavaScript are the same; code keeps the order predictable. Links always come from the portal, never from the model.
 - **Human feedback and AI sentiment are stored separately** and never added together.
-
-- **Backup models.** If the main Gemini model is busy or over its limit, the next one answers (`GEMINI_BACKUPS`). Cost is recorded for the model that was really used.
+- **Gemini 3.1 Flash-Lite for every step**, because it is the cheapest option and passed the 30 test questions.
+- **Backup model.** If the main Gemini model is busy or over its limit, the next one answers (`GEMINI_BACKUPS`). Cost is recorded for the model that was really used.
 - **Job details come from two places.** The portal's search gives title, skills and experience; the job's public Alumnx page adds the description, so the ranking sees the real requirements.
 
-A free Gemini key allowed only 20 requests a day on Gemini 3.8 Flash when tested, so use a key with credits for the deployed app.
+Free Gemini keys have low limits per minute and per day, so use a key with credits for the deployed app.
 
 ## Safety
 

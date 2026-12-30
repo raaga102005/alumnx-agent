@@ -2,6 +2,8 @@
 The jobs portal is a real MCP server running in memory; its jobs are made up."""
 import io
 import json
+import re
+import zlib
 
 import docx
 from fpdf import FPDF
@@ -60,6 +62,7 @@ class FakeGemini:
 
     def __init__(self):
         self.models, self.requests, self.broken, self.no_ranking = self, [], False, False
+        self.no_search, self.embedded = False, 0
 
     def generate_content(self, model, contents, config):
         if self.broken is True or self.broken == model:
@@ -74,6 +77,19 @@ class FakeGemini:
             candidates=[types.Candidate(content=types.Content(role="model", parts=[part]))],
             usage_metadata=types.GenerateContentResponseUsageMetadata(
                 prompt_token_count=1000, cached_content_token_count=400, candidates_token_count=80, thoughts_token_count=20))
+
+    def embed_content(self, model, contents, config):
+        """Texts that share words get similar numbers, a rough copy of a real embedding."""
+        if self.broken is True or self.no_search:
+            raise errors.ServerError(503, {"error": {"message": "busy"}})
+        out = []
+        for content in contents:
+            values = [0.01] * 768
+            for word in re.findall(r"[a-z0-9]{3,}", content.parts[0].text.lower()):
+                values[zlib.crc32(word.encode()) % 768] += 1
+            out.append(types.ContentEmbedding(values=values))
+        self.embedded += len(contents)
+        return types.EmbedContentResponse(embeddings=out)
 
     def _text(self, contents, config):
         schema = config.response_json_schema

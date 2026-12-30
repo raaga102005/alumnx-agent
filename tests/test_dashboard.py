@@ -15,8 +15,8 @@ def test_human_and_ai_feedback_stay_separate(user, chat, login):
     assert s["feedback"]["human"] == {"happy": 1, "neutral": 0, "not_happy": 0}
     assert s["feedback"]["ai"] == {"happy": 0, "neutral": 1, "not_happy": 1}
     assert dict(s["categories"]) == {"Programs and fees": 1, "Other": 1}
-    assert s["questions"] == 2 and s["tokens"]["input"] == 4000
-    assert {x["stage"] for x in s["stages"]} == {"answer", "labelling"}
+    assert s["questions"] == 2 and s["tokens"]["input"] >= 4000
+    assert {x["stage"] for x in s["stages"]} == {"knowledge search", "answer", "labelling"}
     assert s["chats"][0]["user"] == "as***@example.com" and s["chats"][0]["human"] == {"happy": 1}
     assert len(admin.get(f"/api/admin/conversations/{s['chats'][0]['id']}").json()["messages"]) == 4
 

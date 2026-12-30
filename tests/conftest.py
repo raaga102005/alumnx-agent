@@ -3,14 +3,14 @@ import tempfile
 
 # Set before the app loads, so tests never touch real keys or data.
 os.environ.update(DEV_LOGIN="1", SESSION_SECRET="test", ADMIN_EMAILS="admin@example.com", GEMINI_API_KEY="",
-                  ALUMNX_MCP_URL="", GEMINI_MODEL="gemini-3.8-flash",
+                  ALUMNX_MCP_URL="", GEMINI_MODEL="gemini-3.1-flash-lite",
                   DATABASE_URL="sqlite:///" + tempfile.mkdtemp().replace("\\", "/") + "/test.db")
 os.environ.pop("VERCEL", None)
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app import config, db, jobs, llm
+from app import config, db, jobs, knowledge, llm
 from app.main import app
 from tests import fakes
 
@@ -36,6 +36,7 @@ def login(gemini):
         c = TestClient(app)
         c.__enter__()
         clients.append(c)
+        knowledge.index()
         assert c.post("/api/login", json={"email": email, "password": "secret1"}).status_code == 200
         return c
 

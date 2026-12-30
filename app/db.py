@@ -1,10 +1,13 @@
 """Database tables and queries. Supabase Postgres when deployed, a local SQLite file on your computer."""
+import json
+import math
 import uuid
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import (JSON, Column, DateTime, Float, ForeignKey, Integer, MetaData, String, Table, Text,
                         UniqueConstraint, create_engine, func, select, text)
 from sqlalchemy.pool import NullPool
+from sqlalchemy.types import UserDefinedType
 
 from . import config
 
@@ -66,6 +69,22 @@ usage = Table(
 )
 
 
+class Vector(UserDefinedType):
+    """A pgvector column. SQLite keeps the same text, "[0.1,0.2]", and compares it in Python."""
+    cache_ok = True
+
+    def get_col_spec(self, **_):
+        return "VECTOR(768)"
+
+
+kb_parts = Table(
+    "kb_parts", meta,
+    Column("hash", String(64), primary_key=True),  # of the text, so unchanged parts are not embedded again
+    Column("text", Text, nullable=False),
+    Column("embedding", Vector, nullable=False),
+)
+
+
 def _engine():
     url = config.DATABASE_URL
     if url.startswith("sqlite"):
@@ -79,6 +98,9 @@ engine = _engine()
 
 
 def setup():
+    if engine.dialect.name == "postgresql":
+        with engine.begin() as c:
+            c.execute(text("CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA extensions"))
     meta.create_all(engine)
     if engine.dialect.name == "postgresql":
         # Supabase exposes public tables over its web API. This blocks that route; only our server gets in.
@@ -95,6 +117,33 @@ def rows(query):
 def row(query):
     found = rows(query)
     return found[0] if found else None
+
+
+def kb_hashes():
+    return {r["hash"] for r in rows(select(kb_parts.c.hash))}
+
+
+def save_kb(current, new):
+    """Adds the new parts and removes the ones no longer in the document."""
+    with engine.begin() as c:
+        c.execute(kb_parts.delete().where(kb_parts.c.hash.not_in(current)))
+        for part in new:
+            c.execute(text("INSERT INTO kb_parts (hash, text, embedding) VALUES (:hash, :text, CAST(:embedding AS vector))"
+                           if engine.dialect.name == "postgresql" else
+                           "INSERT INTO kb_parts (hash, text, embedding) VALUES (:hash, :text, :embedding)"),
+                      {**part, "embedding": json.dumps(part["embedding"])})
+
+
+def nearest_kb(vector, limit):
+    """The parts closest in meaning, by cosine similarity."""
+    if engine.dialect.name == "postgresql":
+        q = text("SELECT text FROM kb_parts ORDER BY embedding <=> CAST(:v AS vector) LIMIT :n")
+        return [r["text"] for r in rows(q.bindparams(v=json.dumps(vector), n=limit))]
+
+    def cosine(a, b):
+        return sum(x * y for x, y in zip(a, b)) / (math.hypot(*a) * math.hypot(*b) or 1)
+    found = rows(text("SELECT text, embedding FROM kb_parts"))
+    return [r["text"] for r in sorted(found, key=lambda r: -cosine(json.loads(r["embedding"]), vector))[:limit]]
 
 
 def create_conversation(user, title):
