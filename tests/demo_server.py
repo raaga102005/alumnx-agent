@@ -7,7 +7,7 @@ import uvicorn
 from app import config, db, jobs, knowledge, llm
 
 fake = fakes.FakeGemini()
-llm.client = lambda: fake
+llm.client = lambda *_: fake
 jobs.add_details = lambda job: None
 config.ALUMNX_MCP_URL = fakes.portal()
 db.setup()

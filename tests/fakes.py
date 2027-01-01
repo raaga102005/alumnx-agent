@@ -86,9 +86,10 @@ class FakeGemini:
         if self.broken is True or self.no_search:
             raise errors.ServerError(503, {"error": {"message": "busy"}})
         out = []
+        contents = contents if isinstance(contents, list) else [contents]
         for content in contents:
             values = [0.01] * 768
-            for word in re.findall(r"[a-z0-9]{3,}", content.parts[0].text.lower()):
+            for word in re.findall(r"[a-z0-9]{3,}", content.lower()):
                 values[zlib.crc32(word.encode()) % 768] += 1
             out.append(types.ContentEmbedding(values=values))
         self.embedded += len(contents)

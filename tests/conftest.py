@@ -2,7 +2,7 @@ import os
 import tempfile
 
 # Set before the app loads, so tests never touch real keys or data.
-os.environ.update(DEV_LOGIN="1", SESSION_SECRET="test", ADMIN_EMAILS="admin@example.com", GEMINI_API_KEY="",
+os.environ.update(DEV_LOGIN="1", SESSION_SECRET="test", ADMIN_EMAILS="admin@example.com", GEMINI_API_KEY="", GEMINI_FDE_TALENT_HUNT_KEY="",
                   ALUMNX_MCP_URL="", GEMINI_MODEL="gemini-3.1-flash-lite",
                   DATABASE_URL="sqlite:///" + tempfile.mkdtemp().replace("\\", "/") + "/test.db")
 os.environ.pop("VERCEL", None)
@@ -18,7 +18,7 @@ from tests import fakes
 @pytest.fixture
 def gemini(monkeypatch):
     fake = fakes.FakeGemini()
-    monkeypatch.setattr(llm, "client", lambda: fake)
+    monkeypatch.setattr(llm, "client", lambda *_: fake)
     monkeypatch.setattr(config, "ALUMNX_MCP_URL", fakes.portal())
     monkeypatch.setattr(jobs, "add_details", lambda job: None)  # no web requests in tests
     llm._busy_until.clear()

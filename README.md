@@ -74,6 +74,7 @@ To load a newer Knowledge Base, run `python scripts/sync_kb.py`, then `python -m
 - **Human feedback and AI sentiment are stored separately** and never added together.
 - **Gemini 3.1 Flash-Lite for every step**, because it is the cheapest option and passed the 30 test questions.
 - **Backup model.** If the main Gemini model is busy or over its limit, the next one answers (`GEMINI_BACKUPS`). Cost is recorded for the model that was really used.
+- **Two keys.** The talent hunt key (`GEMINI_FDE_TALENT_HUNT_KEY`) goes through the organisers' server and is used first. If that server does not answer or the budget runs out, `GEMINI_API_KEY` takes over, so users still get a reply.
 - **Job details come from two places.** The portal's search gives title, skills and experience; the job's public Alumnx page adds the description, so the ranking sees the real requirements.
 
 Free Gemini keys have low limits per minute and per day, so use a key with credits for the deployed app.
@@ -83,6 +84,7 @@ Free Gemini keys have low limits per minute and per day, so use a key with credi
 - Keys and the MCP link are read from environment variables only, and are never logged or sent to the browser.
 - Only the two search tools can be called. `post_job` is blocked in code and tested.
 - Emails and phone numbers are removed before resume text goes to Gemini. Names are not reliably removed from that text. Only a short profile is saved, not the file or its text, and users can delete it.
+- Requests made with the talent hunt key are logged by the organisers, who say they can see them.
 - The jobs portal receives that short profile, not the resume.
 - Users can only open their own chats. The dashboard is limited to `ADMIN_EMAILS` and shows shortened email addresses.
 - Costs are estimates from Google's paid prices, checked on 29 December 2026, including the 1 January 2027 change.
